@@ -1,0 +1,48 @@
+name: Auto Unzip & Build MBoard v7 APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Auto Unzip Project
+        run: unzip -o mboard-android-final-complete-v7.zip -d project
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android 16 SDK (API 36)
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Build Signed Release APK
+        working-directory: project
+        run: |
+          keytool -genkeypair -v -keystore mboard.jks -keyalg RSA -keysize 2048 -validity 10000 \
+            -alias mboard -storepass mboard1234 -keypass mboard1234 \
+            -dname "CN=MBoard, OU=Android, O=MBoard, L=Yangon, C=MM"
+          KEYSTORE_PATH="$PWD/mboard.jks" KEYSTORE_PASSWORD=mboard1234 KEY_ALIAS=mboard KEY_PASSWORD=mboard1234 \
+            gradle :core:test :app:assembleRelease
+
+      - name: Publish APK to Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v7.0-${{ github.run_number }}
+          name: MBoard Android v7.0 (Build ${{ github.run_number }})
+          files: project/app/build/outputs/apk/release/app-release.apk
